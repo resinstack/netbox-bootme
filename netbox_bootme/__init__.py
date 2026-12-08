@@ -15,6 +15,8 @@ class BootmeConfig(PluginConfig):
     default_settings = {
         # False lets anyone who can reach NetBox call the lookup endpoint.
         "require_auth": True,
+        # Seconds a bootme: tag stays in effect after being added.
+        "tag_ttl": 7200,
     }
 
 

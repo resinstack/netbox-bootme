@@ -53,20 +53,20 @@ class MatchingTest(LookupTestMixin, APITestCase):
         self.add_permissions(*PERMISSIONS)
 
     def test_device(self):
-        device("d1", "52:54:00:00:00:01", "bootme:alpine", "unrelated")
+        device("d1", "52:54:00:00:00:01", "bootme-persist:alpine", "unrelated")
         self.assertProfile(self.lookup("52:54:00:00:00:01"), "alpine")
 
     def test_virtual_machine(self):
-        machine("vm1", "52:54:00:00:00:02", "bootme:debian")
+        machine("vm1", "52:54:00:00:00:02", "bootme-persist:debian")
         self.assertProfile(self.lookup("52:54:00:00:00:02"), "debian")
 
     def test_mac_formats_and_extra_fields(self):
-        device("d1", "52:54:00:AB:CD:EF", "bootme:alpine")
+        device("d1", "52:54:00:AB:CD:EF", "bootme-persist:alpine")
         for mac in ("52:54:00:ab:cd:ef", "52-54-00-AB-CD-EF", "525400abcdef"):
             self.assertProfile(self.lookup(mac, arch="efi-x86_64", ipxe=True), "alpine")
 
     def test_any_interface_and_any_mac(self):
-        obj = device("d1", "52:54:00:00:00:01", "bootme:alpine")
+        obj = device("d1", "52:54:00:00:00:01", "bootme-persist:alpine")
         second = Interface.objects.create(device=obj, name="eth1", type="1000base-t")
         for mac in ("52:54:00:00:01:01", "52:54:00:00:01:02"):
             MACAddress.objects.create(mac_address=mac, assigned_object=second)
@@ -79,22 +79,22 @@ class MatchingTest(LookupTestMixin, APITestCase):
             self.assertEqual(self.lookup(mac).status_code, 404, mac)
 
     def test_two_profiles_on_one_object(self):
-        device("d1", "52:54:00:00:00:01", "bootme:alpine", "bootme:debian")
+        device("d1", "52:54:00:00:00:01", "bootme-persist:alpine", "bootme-persist:debian")
         self.assertEqual(self.lookup("52:54:00:00:00:01").status_code, 409)
 
     def test_device_and_vm_disagree(self):
-        device("d1", "52:54:00:00:00:01", "bootme:alpine")
-        machine("vm1", "52:54:00:00:00:01", "bootme:debian")
+        device("d1", "52:54:00:00:00:01", "bootme-persist:alpine")
+        machine("vm1", "52:54:00:00:00:01", "bootme-persist:debian")
         self.assertEqual(self.lookup("52:54:00:00:00:01").status_code, 409)
 
     def test_duplicates_that_agree(self):
-        device("d1", "52:54:00:00:00:01", "bootme:alpine")
-        machine("vm1", "52:54:00:00:00:01", "bootme:alpine")
+        device("d1", "52:54:00:00:00:01", "bootme-persist:alpine")
+        machine("vm1", "52:54:00:00:00:01", "bootme-persist:alpine")
         device("d2", "52:54:00:00:00:01")
         self.assertProfile(self.lookup("52:54:00:00:00:01"), "alpine")
 
     def test_empty_profile_name(self):
-        device("d1", "52:54:00:00:00:01", "bootme:")
+        device("d1", "52:54:00:00:00:01", "bootme-persist:")
         self.assertEqual(self.lookup("52:54:00:00:00:01").status_code, 409)
 
     def test_bad_request(self):
@@ -107,7 +107,7 @@ class AuthTest(LookupTestMixin, APITestCase):
 
     def setUp(self):
         super().setUp()
-        self.device = device("d1", self.MAC, "bootme:alpine")
+        self.device = device("d1", self.MAC, "bootme-persist:alpine")
 
     def refused(self, response):
         self.assertIn(response.status_code, (401, 403), response.content)
@@ -137,13 +137,13 @@ class AuthTest(LookupTestMixin, APITestCase):
         permission.object_types.add(ObjectPermission.object_types.field.related_model.objects.get_for_model(Device))
         self.refused(self.lookup(self.MAC))
 
-    @override_settings(PLUGINS_CONFIG={"netbox_bootme": {"require_auth": False}})
+    @override_settings(PLUGINS_CONFIG={"netbox_bootme": {"require_auth": False, "tag_ttl": 7200}})
     def test_anonymous(self):
         self.assertProfile(self.lookup(self.MAC, header={}), "alpine")
         self.assertEqual(self.lookup("52:54:00:00:00:09", header={}).status_code, 404)
         # Anything sent as a credential is ignored.
         self.assertProfile(self.lookup(self.MAC, header={"HTTP_AUTHORIZATION": "Token nope"}), "alpine")
 
-    @override_settings(PLUGINS_CONFIG={"netbox_bootme": {"require_auth": "false"}})
+    @override_settings(PLUGINS_CONFIG={"netbox_bootme": {"require_auth": "false", "tag_ttl": 7200}})
     def test_only_boolean_false_opens_the_endpoint(self):
         self.refused(self.lookup(self.MAC, header={}))

@@ -7,6 +7,7 @@ must never be reported as 404.
 
 import logging
 
+from django.core.exceptions import ImproperlyConfigured
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from netbox.api.authentication import TokenAuthentication
@@ -28,6 +29,13 @@ VIEW_PERMISSIONS = ("dcim.view_device", "virtualization.view_virtualmachine")
 def require_auth():
     # Only an explicit False opens the endpoint.
     return get_plugin_config("netbox_bootme", "require_auth") is not False
+
+
+def tag_ttl():
+    ttl = get_plugin_config("netbox_bootme", "tag_ttl")
+    if type(ttl) is not int or ttl <= 0:
+        raise ImproperlyConfigured("netbox_bootme: tag_ttl must be a positive number of seconds")
+    return ttl
 
 
 def view_permission(obj):
@@ -76,7 +84,7 @@ class LookupView(APIView):
         ):
             raise PermissionDenied("Not permitted to view the owner of this MAC.")
 
-        names = lookup.profiles(found)
+        names = lookup.profiles(found, tag_ttl())
         if not names:
             return Response(
                 {"detail": "No profile for this MAC."}, status=status.HTTP_404_NOT_FOUND

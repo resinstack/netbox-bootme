@@ -8,15 +8,38 @@ Requires NetBox 4.7 or later.
 
 ## Tagging hosts
 
-Tag a device or virtual machine `bootme:<profile>`, for example
-`bootme:alpine`. NetBox slugs cannot contain a colon, so give the tag a slug
-such as `bootme-alpine`; only the name matters.
+Tag a device or virtual machine to say what it boots:
+
+| Tag | In effect |
+|---|---|
+| `bootme:<profile>` | for `tag_ttl` after being added (2 hours by default) |
+| `bootme-persist:<profile>` | until removed |
+
+NetBox slugs cannot contain a colon, so give tags slugs such as `bootme-alpine`
+and `bootme-persist-alpine`; only the name matters.
+
+While a `bootme:` tag is in effect it overrides any `bootme-persist:` tag, and
+when it expires the persistent one applies again. So a host can be
+`bootme-persist:local`, and tagging it `bootme:installer` reinstalls it.
 
 bootme's request is matched against every MAC address on every interface of
 devices and virtual machines.
 
-A host keeps netbooting its profile for as long as it is tagged. If the profile
-is an installer, remove the tag once the host is installed.
+### Temporary tags
+
+NetBox does not record when a tag was added, so the plugin looks for the
+addition in the change log.
+
+- To start the time again, remove the tag and add it again. Saving the object
+  with the tag already on it does nothing.
+- Expired tags stay on the object. They are ignored, not removed.
+- A tag with no change log entry counts as expired. That includes tags added in
+  `nbshell`, by scripts that do not call `snapshot()` before changing tags, and
+  by renaming a tag.
+- Keep `tag_ttl` shorter than NetBox's `CHANGELOG_RETENTION` (90 days by
+  default), or pruning will expire tags early.
+- A host that netboots again within the time boots the profile again. Remove
+  the tag when an installation finishes if that matters.
 
 ## Installing
 
@@ -34,6 +57,7 @@ PLUGINS = ["netbox_bootme"]
 PLUGINS_CONFIG = {
     "netbox_bootme": {
         "require_auth": True,  # the default
+        "tag_ttl": 7200,       # seconds; the default
     },
 }
 ```
@@ -73,16 +97,18 @@ fields bootme sends are ignored.
 | Status | Meaning | bootme then |
 |---|---|---|
 | 200 `{"profile": "alpine"}` | one profile found | boots it |
-| 404 | unknown MAC, or no `bootme:` tag | asks its next backend |
+| 404 | unknown MAC, or no tag in effect | asks its next backend |
 | 409 | more than one profile, or an empty one | does not reply to the host |
 | 403 | bad token or missing permission | does not reply to the host |
 | 400 | not a MAC address | does not reply to the host |
 
-If several objects share a MAC, their tags are combined: it is a conflict only
-if they name different profiles.
+If several objects share a MAC, their tags are combined, with temporary tags
+still taking precedence. It is a conflict only if the tags that apply name
+different profiles.
 
-A wrong URL, or NetBox without the plugin enabled, also answers 404. Be careful
-about putting a destructive `default` profile after this backend.
+A wrong URL, or NetBox without the plugin enabled, also answers 404. A host whose
+tag has expired gets 404 too. Whatever bootme does next must be safe for all of
+these.
 
 ## Testing
 
