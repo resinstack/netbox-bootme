@@ -1,0 +1,39 @@
+# Throwaway NetBox for testing the plugin. The credentials are not secrets.
+name: netbox-bootme-test
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: netbox
+      POSTGRES_USER: netbox
+      POSTGRES_PASSWORD: netbox
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "netbox", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: valkey/valkey:8-alpine
+
+  netbox:
+    build:
+      context: ..
+      dockerfile: testing/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      DB_HOST: postgres
+      DB_NAME: netbox
+      DB_USER: netbox
+      DB_PASSWORD: netbox
+      REDIS_HOST: redis
+      SECRET_KEY: test-only-secret-key-test-only-secret-key-test-only
+      API_TOKEN_PEPPER_1: test-only-pepper-test-only-pepper-test-only-pepper
+      SKIP_SUPERUSER: "true"
+      BOOTME_REQUIRE_AUTH: ${BOOTME_REQUIRE_AUTH:-true}
+    ports:
+      - "127.0.0.1:${NETBOX_PORT:-18000}:8080"

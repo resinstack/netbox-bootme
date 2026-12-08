@@ -83,3 +83,7 @@ if they name different profiles.
 
 A wrong URL, or NetBox without the plugin enabled, also answers 404. Be careful
 about putting a destructive `default` profile after this backend.
+
+## Testing
+
+`testing/test.sh` runs the tests inside a real NetBox using Docker Compose.
