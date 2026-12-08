@@ -1,8 +1,8 @@
 """The lookup endpoint.
 
-bootme reads the status code: 200 names a profile, 404 means "not mine, ask the
-next backend", and anything else means "do not boot this host". So a problem
-must never be reported as 404.
+bootme reads the status code: 200 gives an address, a profile or both, 404 means
+"not mine, ask the next backend", and anything else means "do not answer this
+host". So a problem must never be reported as 404.
 """
 
 import logging
@@ -54,7 +54,7 @@ class CanViewHosts(BasePermission):
 
 
 class LookupView(APIView):
-    """Name the boot profile for the device or VM that owns a MAC address."""
+    """Give the address and boot profile for the owner of a MAC address."""
 
     def get_authenticators(self):
         return [TokenAuthentication()] if require_auth() else []
@@ -84,16 +84,33 @@ class LookupView(APIView):
         ):
             raise PermissionDenied("Not permitted to view the owner of this MAC.")
 
-        names = lookup.profiles(found, tag_ttl())
-        if not names:
+        addresses = sorted({a for obj in found if (a := lookup.address(obj, mac))})
+        if len(addresses) > 1:
+            return self.conflict(f"Several addresses for {mac}", found, addresses)
+
+        # Tags do not matter to a host that is not netbooting, and must not
+        # cost it its address. Management interfaces never netboot.
+        names = []
+        if serializer.validated_data.get("arch") != "":
+            bootable = [obj for obj in found if not lookup.management_only(obj, mac)]
+            if bootable:
+                names = lookup.profiles(bootable, tag_ttl())
+        if len(names) > 1 or names == [""]:
+            return self.conflict(f"Conflicting or empty bootme tags for {mac}", found, names)
+
+        reply = {}
+        if names:
+            reply["profile"] = names[0]
+        if addresses:
+            reply["lease"] = {"address": addresses[0]}
+        if not reply:
             return Response(
-                {"detail": "No profile for this MAC."}, status=status.HTTP_404_NOT_FOUND
+                {"detail": "No address or profile for this MAC."},
+                status=status.HTTP_404_NOT_FOUND,
             )
-        if len(names) > 1 or not names[0]:
-            detail = (
-                f"Conflicting or empty bootme tags for {mac} on "
-                f"{', '.join(str(obj) for obj in found)}: {names}"
-            )
-            logger.warning(detail)
-            return Response({"detail": detail}, status=status.HTTP_409_CONFLICT)
-        return Response(LookupResponseSerializer({"profile": names[0]}).data)
+        return Response(LookupResponseSerializer(reply).data)
+
+    def conflict(self, problem, found, values):
+        detail = f"{problem} on {', '.join(str(obj) for obj in found)}: {values}"
+        logger.warning(detail)
+        return Response({"detail": detail}, status=status.HTTP_409_CONFLICT)

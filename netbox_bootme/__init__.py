@@ -8,7 +8,7 @@ from .version import __version__
 class BootmeConfig(PluginConfig):
     name = "netbox_bootme"
     verbose_name = "bootme"
-    description = "Tell bootme which boot profile a device or virtual machine uses"
+    description = "Give bootme the address and boot profile of devices and virtual machines"
     version = __version__
     base_url = "bootme"
     min_version = "4.7.0"

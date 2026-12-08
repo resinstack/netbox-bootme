@@ -2,6 +2,7 @@ from dcim.models import Device, Interface, MACAddress
 from django.test import override_settings
 from django.urls import reverse
 from extras.models import Tag
+from ipam.models import IPAddress
 from users.models import ObjectPermission, Token
 from utilities.testing import APITestCase, create_test_device
 from virtualization.models import VirtualMachine, VMInterface
@@ -100,6 +101,85 @@ class MatchingTest(LookupTestMixin, APITestCase):
     def test_bad_request(self):
         for mac in ("nonsense", ""):
             self.assertEqual(self.lookup(mac).status_code, 400, mac)
+
+
+class LeaseTest(LookupTestMixin, APITestCase):
+    NIC, SECOND, BMC = "52:54:00:00:00:01", "52:54:00:00:00:02", "52:54:00:00:00:03"
+
+    def setUp(self):
+        super().setUp()
+        self.add_permissions(*PERMISSIONS)
+        self.device = device("d1", self.NIC)
+        self.interface("eth1", self.SECOND)
+        self.interface("ipmi", self.BMC, mgmt_only=True)
+        self.set_ips(primary_ip4="10.0.0.10/16", oob_ip="10.0.9.10/16")
+
+    def interface(self, name, mac, **fields):
+        interface = Interface.objects.create(device=self.device, name=name, type="1000base-t", **fields)
+        MACAddress.objects.create(mac_address=mac, assigned_object=interface)
+
+    def set_ips(self, obj=None, **fields):
+        obj = obj or self.device
+        for field, ip in fields.items():
+            setattr(obj, field, ip and IPAddress.objects.create(address=ip))
+        obj.save()
+
+    def assertReply(self, mac, address=None, profile=None, **request):
+        response = self.lookup(mac, **request)
+        want = {}
+        if profile:
+            want["profile"] = profile
+        if address:
+            want["lease"] = {"address": address}
+        self.assertEqual(response.status_code, 200 if want else 404, response.content)
+        if want:
+            self.assertEqual(response.json(), want)
+
+    def test_management_gets_oob_and_others_get_primary(self):
+        self.assertReply(self.NIC, "10.0.0.10/16")
+        self.assertReply(self.SECOND, "10.0.0.10/16")
+        self.assertReply(self.BMC, "10.0.9.10/16")
+
+    def test_neither_stands_in_for_the_other(self):
+        self.set_ips(oob_ip=None)
+        self.assertReply(self.BMC)
+        self.assertReply(self.NIC, "10.0.0.10/16")
+        self.set_ips(primary_ip4=None, oob_ip="10.0.9.11/16")
+        self.assertReply(self.NIC)
+        self.assertReply(self.BMC, "10.0.9.11/16")
+
+    def test_ipv6_oob_is_not_leased(self):
+        self.set_ips(oob_ip="fd00::10/64")
+        self.assertReply(self.BMC)
+
+    def test_mac_also_on_a_normal_interface_is_not_solely_management(self):
+        self.interface("shared", self.BMC)
+        self.assertReply(self.BMC, "10.0.0.10/16")
+
+    def test_virtual_machine(self):
+        vm = machine("vm1", "52:54:00:00:00:04")
+        self.set_ips(vm, primary_ip4="10.0.0.20/16")
+        self.assertReply("52:54:00:00:00:04", "10.0.0.20/16")
+
+    def test_profile_with_address(self):
+        tag(self.device, "bootme-persist:alpine")
+        self.assertReply(self.NIC, "10.0.0.10/16", "alpine", arch="efi-x86_64")
+        # The BMC never netboots, and a running system is not asking to.
+        self.assertReply(self.BMC, "10.0.9.10/16", arch="")
+        self.assertReply(self.BMC, "10.0.9.10/16", arch="efi-x86_64")
+        self.assertReply(self.NIC, "10.0.0.10/16", arch="")
+
+    def test_bad_tags_do_not_cost_the_address(self):
+        tag(self.device, "bootme-persist:alpine", "bootme-persist:debian")
+        self.assertEqual(self.lookup(self.NIC, arch="bios").status_code, 409)
+        self.assertReply(self.NIC, "10.0.0.10/16", arch="")
+        self.assertReply(self.BMC, "10.0.9.10/16", arch="")
+
+    def test_two_owners_with_different_addresses(self):
+        vm = machine("vm1", self.NIC)
+        self.set_ips(vm, primary_ip4="10.0.0.20/16")
+        for arch in ("", "bios"):
+            self.assertEqual(self.lookup(self.NIC, arch=arch).status_code, 409, arch)
 
 
 class AuthTest(LookupTestMixin, APITestCase):

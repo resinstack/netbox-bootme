@@ -1,10 +1,30 @@
 # netbox-bootme
 
 A NetBox plugin that tells [bootme](https://github.com/the-maldridge/bootme)
-which boot profile a host uses. NetBox only names the profile; what it boots is
-defined in bootme's configuration.
+a host's address and which boot profile it uses. NetBox only names the profile;
+what it boots is defined in bootme's configuration.
 
 Requires NetBox 4.7 or later.
+
+## Addresses
+
+bootme uses these when it is the DHCP server, and ignores them in proxy mode.
+
+| The MAC is on | Address given |
+|---|---|
+| only interfaces marked **management only** | the device's out-of-band IP |
+| any other interface | the device's primary IPv4 |
+| a virtual machine interface | the VM's primary IPv4 |
+
+If the address that applies is not set, or the out-of-band IP is IPv6, none is
+given. The primary IPv4 is never used for a management interface, nor the other
+way round.
+
+The address is sent with the mask NetBox has for it, and bootme only leases it
+if that is the mask of its own subnet. A `/32` or a wrong prefix length means no
+reply.
+
+Every host with an address is answered, tagged or not.
 
 ## Tagging hosts
 
@@ -23,7 +43,8 @@ when it expires the persistent one applies again. So a host can be
 `bootme-persist:local`, and tagging it `bootme:installer` reinstalls it.
 
 bootme's request is matched against every MAC address on every interface of
-devices and virtual machines.
+devices and virtual machines. Management interfaces never get a profile, and
+tags are not looked at for a host that is not netbooting.
 
 ### Temporary tags
 
@@ -86,29 +107,34 @@ permission to view both devices and virtual machines. The token can be
 read-only. Set the variable to the whole header value, `Bearer nbt_<key>.<token>`
 for a v2 token or `Token <token>` for a v1 token.
 
-With `require_auth: False`, anyone who can reach NetBox can ask which profile a
-MAC address uses. Only this endpoint is opened; leave out `headers` in bootme.
+With `require_auth: False`, anyone who can reach NetBox can ask for the address
+and profile of a MAC address. Only this endpoint is opened; leave out `headers` in bootme.
 
 ## The endpoint
 
-`POST /api/plugins/bootme/lookup/` with `{"mac": "52:54:00:12:34:56"}`. Other
-fields bootme sends are ignored.
+`POST /api/plugins/bootme/lookup/` with
+`{"mac": "52:54:00:12:34:56", "arch": "efi-x86_64"}`. An empty `arch` means the
+host is not netbooting. Other fields bootme sends are ignored.
 
 | Status | Meaning | bootme then |
 |---|---|---|
-| 200 `{"profile": "alpine"}` | one profile found | boots it |
-| 404 | unknown MAC, or no tag in effect | asks its next backend |
-| 409 | more than one profile, or an empty one | does not reply to the host |
+| 200 `{"profile": "alpine", "lease": {"address": "10.0.0.10/24"}}` | either or both found | leases and boots accordingly |
+| 404 | unknown MAC, or no address and no tag in effect | asks its next backend |
+| 409 | several addresses or profiles, or an empty profile | does not reply to the host |
 | 403 | bad token or missing permission | does not reply to the host |
 | 400 | not a MAC address | does not reply to the host |
 
 If several objects share a MAC, their tags are combined, with temporary tags
-still taking precedence. It is a conflict only if the tags that apply name
-different profiles.
+still taking precedence. It is a conflict only if the addresses, or the tags
+that apply, differ.
 
-A wrong URL, or NetBox without the plugin enabled, also answers 404. A host whose
-tag has expired gets 404 too. Whatever bootme does next must be safe for all of
-these.
+A 200 ends bootme's search, even with only an address, so a later backend (such
+as a `static` default) is not asked what that host boots. An address with no
+profile needs a bootme with authoritative mode, in proxy mode too: older
+versions reject it.
+
+A wrong URL, or NetBox without the plugin enabled, also answers 404. Whatever
+bootme does next must be safe for that.
 
 ## Testing
 

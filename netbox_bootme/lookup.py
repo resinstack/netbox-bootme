@@ -1,4 +1,5 @@
-"""Find which devices and virtual machines own a MAC, and their profiles."""
+"""Find which devices and virtual machines own a MAC, their addresses and
+profiles."""
 
 import logging
 from datetime import timedelta
@@ -23,6 +24,29 @@ def owners(mac):
         *Device.objects.filter(**match).distinct(),
         *VirtualMachine.objects.filter(**match).distinct(),
     ]
+
+
+def management_only(obj, mac):
+    """Whether obj uses this MAC solely for out-of-band management.
+
+    Virtual machine interfaces have no such notion.
+    """
+    if not isinstance(obj, Device):
+        return False
+    return not obj.interfaces.filter(mac_addresses__mac_address=mac, mgmt_only=False).exists()
+
+
+def address(obj, mac):
+    """Return the IPv4 address, with its mask, for obj's interface with this MAC.
+
+    That is the out-of-band IP for a management interface and the primary IPv4
+    for any other. Return None if the one that applies is not set: neither ever
+    stands in for the other.
+    """
+    ip = obj.oob_ip if management_only(obj, mac) else obj.primary_ip4
+    if ip is None or ip.address.version != 4:
+        return None
+    return str(ip.address)
 
 
 def added_since(obj, tag_name, since):
