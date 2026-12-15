@@ -83,6 +83,32 @@ PLUGINS_CONFIG = {
 }
 ```
 
+### In Docker
+
+For the [netbox-docker](https://github.com/netbox-community/netbox-docker)
+image, build your own on top of it. Every NetBox container (web, worker and
+housekeeping) must use that image.
+
+```dockerfile
+FROM netboxcommunity/netbox:v4.7.6
+RUN /usr/local/bin/uv pip install --python /opt/netbox/venv/bin/python \
+    netbox-bootme==0.2.0
+COPY plugins.py /etc/netbox/config/plugins.py
+```
+
+`plugins.py` holds the `PLUGINS` and `PLUGINS_CONFIG` shown above. Without PyPI,
+install from the tag instead (the build needs `git`):
+`git+https://github.com/resinstack/netbox-bootme@v0.2.0`, or the wheel attached
+to the GitHub release.
+
+## Releasing
+
+Change `__version__` in `netbox_bootme/version.py`, commit, then push a tag
+`v<version>`. The release workflow checks the tag matches the version, runs the
+tests, attaches the wheel and sdist to a GitHub release, and publishes to PyPI
+using [trusted publishing](https://docs.pypi.org/trusted-publishers/) with workflow
+`release.yml` and environment `pypi`.
+
 ## Configuring bootme
 
 ```yaml

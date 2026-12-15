@@ -8,6 +8,17 @@ dynamic = ["version"]
 description = "Give bootme the address and boot profile of NetBox devices and virtual machines"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "ISC"
+license-files = ["LICENSE"]
+authors = [{ name = "Michael Aldridge" }]
+classifiers = [
+    "Framework :: Django",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/resinstack/netbox-bootme"
+Issues = "https://github.com/resinstack/netbox-bootme/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "netbox_bootme.version.__version__" }
